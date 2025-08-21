@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件分頁</title>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+
+        .menu {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+        }
+
+        .menu a {
+            padding: 15px;
+            text-align: center;
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .menu a:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .upload-container {
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(6px);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .upload-container input[type="file"] {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+        }
+
+        .file-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 15px;
+            padding: 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .file-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(4px);
+            border-radius: 10px;
+            padding: 10px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            position: relative;
+        }
+
+        .file-card a {
+            color: #ffdf5d;
+            font-weight: bold;
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .file-card a:hover {
+            text-decoration: underline;
+        }
+
+        .file-card .desc {
+            font-size: 13px;
+            opacity: 0.9;
+        }
+
+        .file-card .delete-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: red;
+            border: none;
+            border-radius: 50%;
+            width: 25px;
+            height: 25px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="menu">
+        <a href="music.html">音樂</a>
+        <a href="video.html">影片</a>
+        <a href="image.html">圖片</a>
+        <a href="document.html">文件</a>
+    </div>
+
+    <div class="upload-container">
+        <input type="file" id="fileInput" multiple>
+    </div>
+
+    <div class="file-grid" id="fileGrid"></div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const fileGrid = document.getElementById('fileGrid');
+        let fileData = []; // 存檔案資訊
+        let batchSize = 30;
+        let db;
+
+        // IndexedDB 初始化
+        const request = indexedDB.open("fileDB", 1);
+        request.onupgradeneeded = e => {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains("files")) {
+                db.createObjectStore("files", { keyPath: "id", autoIncrement: true });
+            }
+        };
+        request.onsuccess = e => {
+            db = e.target.result;
+            loadFiles();
+        };
+
+        // 加入 DB
+        function addToDB(file, desc, callback) {
+            const tx = db.transaction("files", "readwrite");
+            const store = tx.objectStore("files");
+            const item = { file: file, desc: desc, name: file.name };
+            const request = store.add(item);
+            request.onsuccess = e => { callback(e.target.result); };
+        }
+
+        // 刪除 DB
+        function deleteFromDB(id) {
+            const tx = db.transaction("files", "readwrite");
+            const store = tx.objectStore("files");
+            store.delete(id);
+            fileData = fileData.filter(v => v.id !== id);
+        }
+
+        // 載入 DB
+        function loadFiles() {
+            const tx = db.transaction("files", "readonly");
+            const store = tx.objectStore("files");
+            const getAll = store.getAll();
+            getAll.onsuccess = () => {
+                fileData = getAll.result;
+                renderBatch(0);
+            };
+        }
+
+        // 分批渲染
+        function renderBatch(start) {
+            const end = Math.min(start + batchSize, fileData.length);
+            for (let i = start; i < end; i++) {
+                addCard(fileData[i]);
+            }
+        }
+
+        // 建立卡片
+        function addCard(item) {
+            const card = document.createElement('div');
+            card.className = 'file-card';
+            card.dataset.id = item.id;
+
+            const objectURL = URL.createObjectURL(item.file);
+
+            // 判斷檔案類型
+            const previewTypes = ["pdf", "png", "jpg", "jpeg", "gif", "mp4", "mp3", "wav"];
+            const ext = item.name.split('.').pop().toLowerCase();
+            let linkHTML;
+
+            if (ext === "txt") {
+                // TXT 特別處理
+                linkHTML = `<a href="#" class="txt-link">${item.name}</a>`;
+            } else if (previewTypes.includes(ext)) {
+                // 其他可預覽檔案
+                linkHTML = `<a href="${objectURL}" target="_blank">${item.name}</a>`;
+            } else {
+                // 不能預覽的檔案 → 下載
+                linkHTML = `<a href="${objectURL}" download="${item.name}">${item.name}</a>`;
+            }
+
+            card.innerHTML = `
+        <button class="delete-btn">&times;</button>
+        ${linkHTML}
+        <div class="desc">${item.desc || ''}</div>
+    `;
+
+            // 刪除按鈕
+            card.querySelector('.delete-btn').addEventListener('click', () => {
+                const id = parseInt(card.dataset.id);
+                deleteFromDB(id);
+                card.remove();
+                URL.revokeObjectURL(objectURL);
+            });
+
+            // TXT 點擊 → 用 FileReader 開新分頁
+            const txtLink = card.querySelector('.txt-link');
+            if (txtLink) {
+                txtLink.addEventListener('click', e => {
+                    e.preventDefault();
+                    const reader = new FileReader();
+                    reader.onload = function () {
+                        const newWin = window.open("", "_blank");
+                        newWin.document.write("<pre>" + reader.result + "</pre>");
+                        newWin.document.title = item.name;
+                    };
+                    // ✅ 指定 UTF-8 解碼
+                    reader.readAsText(item.file, "UTF-8");
+                });
+            }
+
+            fileGrid.appendChild(card);
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>影片分頁</title>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+
+        .menu {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+        }
+
+        .menu a {
+            padding: 15px;
+            text-align: center;
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .menu a:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .upload-container {
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(6px);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .upload-container input[type="file"] {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+        }
+
+        .video-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 15px;
+            padding: 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .video-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(4px);
+            border-radius: 10px;
+            padding: 10px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            position: relative;
+        }
+
+        .video-card video {
+            width: 100%;
+            border-radius: 8px;
+        }
+
+        .video-card .title {
+            font-weight: bold;
+            font-size: 14px;
+            word-break: break-all;
+        }
+
+        .video-card .delete-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: red;
+            border: none;
+            border-radius: 50%;
+            width: 25px;
+            height: 25px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="menu">
+        <a href="music.html">音樂</a>
+        <a href="video.html">影片</a>
+        <a href="image.html">圖片</a>
+        <a href="document.html">文件</a>
+    </div>
+
+    <div class="upload-container">
+        <input type="file" id="fileInput" accept="video/*" multiple>
+    </div>
+
+    <div class="video-grid" id="videoGrid"></div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const videoGrid = document.getElementById('videoGrid');
+        let videoData = []; // 存儲所有影片資訊
+        let batchSize = 30; // 分批渲染
+        let db;
+
+        // IndexedDB初始化
+        const request = indexedDB.open("videoDB", 1);
+        request.onupgradeneeded = e => {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains("videos")) db.createObjectStore("videos", { keyPath: "id", autoIncrement: true });
+        };
+        request.onsuccess = e => {
+            db = e.target.result;
+            loadVideos();
+        };
+
+        // 加入DB
+        function addToDB(file, callback) {
+            const tx = db.transaction("videos", "readwrite");
+            const store = tx.objectStore("videos");
+            const item = { name: file.name, file: file };
+            const request = store.add(item);
+            request.onsuccess = e => { callback(e.target.result); };
+        }
+
+        // 刪除DB
+        function deleteFromDB(id) {
+            const tx = db.transaction("videos", "readwrite");
+            const store = tx.objectStore("videos");
+            store.delete(id);
+            videoData = videoData.filter(v => v.id !== id);
+        }
+
+        // 讀取DB
+        function loadVideos() {
+            const tx = db.transaction("videos", "readonly");
+            const store = tx.objectStore("videos");
+            const getAll = store.getAll();
+            getAll.onsuccess = () => {
+                videoData = getAll.result;
+                renderBatch(0);
+            };
+        }
+
+        // 分批渲染
+        function renderBatch(start) {
+            const end = Math.min(start + batchSize, videoData.length);
+            for (let i = start; i < end; i++) {
+                addCard(videoData[i]);
+            }
+        }
+
+        // 新增卡片
+        function addCard(item) {
+            const card = document.createElement('div');
+            card.className = 'video-card';
+            card.dataset.id = item.id;
+            card.innerHTML = `
+        <button class="delete-btn">&times;</button>
+        <div class="title">${item.name}</div>
+        <video controls></video>
+    `;
+            const video = card.querySelector('video');
+
+            // ✅ 使用 objectURL
+            const objectURL = URL.createObjectURL(item.file);
+            video.src = objectURL;
+
+            card.querySelector('.delete-btn').addEventListener('click', () => {
+                const id = parseInt(card.dataset.id);
+                deleteFromDB(id);
+                card.remove();
+                URL.revokeObjectURL(objectURL); // ✅ 釋放 URL
+            });
+
+            videoGrid.appendChild(card);
+        }
+
+        // 滾動分批渲染
+        videoGrid.addEventListener('scroll', () => {
+            const scrollBottom = videoGrid.scrollTop + videoGrid.clientHeight;
+            if (scrollBottom >= videoGrid.scrollHeight - 50) {
+                const rendered = videoGrid.childElementCount;
+                if (rendered < videoData.length) renderBatch(rendered);
+            }
+        });
+
+        // 上傳檔案
+        fileInput.addEventListener('change', e => {
+            const files = Array.from(e.target.files);
+            files.forEach(file => {
+                addToDB(file, id => {
+                    const obj = { id: id, name: file.name, file: file };
+                    videoData.push(obj);
+                    addCard(obj);
+                });
+            });
+            fileInput.value = '';
+        });
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登入系統</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            margin: 0;
+        }
+
+        /* 登入框：玻璃磨砂效果 */
+        .login-box {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            padding: 40px 30px;
+            border-radius: 20px;
+            box-shadow: 0 4px 25px rgba(0, 0, 0, 0.2);
+            width: 100%;
+            max-width: 380px;
+            color: white;
+            text-align: center;
+            /* 登入框內全部置中 */
+        }
+
+        .login-box h2 {
+            margin-bottom: 25px;
+        }
+
+        /* 輸入欄位組合 */
+        .input-group {
+            position: relative;
+            margin: 0 auto 20px auto;
+            /* 置中 */
+            width: 80%;
+            /* 縮短 */
+            text-align: left;
+        }
+
+        .input-group label {
+            display: block;
+            font-size: 14px;
+            margin-bottom: 6px;
+        }
+
+        .input-group input {
+            width: 80%;
+            padding: 12px 40px 12px 12px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            outline: none;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            transition: all 0.3s ease;
+        }
+
+        /* 聚焦時發光 */
+        .input-group input:focus {
+            background: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 0 8px #a29bfe;
+        }
+
+        /* 登入按鈕 */
+        button {
+            width: 80%;
+            padding: 12px;
+            border: none;
+            border-radius: 12px;
+            background: linear-gradient(45deg, #6a11cb, #2575fc);
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        /* 響應式調整 */
+        @media (max-width: 480px) {
+            .login-box {
+                padding: 30px 20px;
+            }
+
+            .input-group,
+            button {
+                width: 90%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="login-box">
+        <h2>會員登入</h2>
+        <div class="input-group">
+            <label for="username">帳號</label>
+            <input type="text" id="username" placeholder="輸入帳號">
+        </div>
+        <div class="input-group">
+            <label for="password">密碼</label>
+            <input type="password" id="password" placeholder="輸入密碼">
+        </div>
+        <button onclick="login()">登入</button>
+    </div>
+
+    <script>
+        const validUsername = "life";
+        const validPassword = "2580";
+
+        function login() {
+            const username = document.getElementById("username").value.trim();
+            const password = document.getElementById("password").value.trim();
+
+            if (username === validUsername && password === validPassword) {
+
+                window.location.href = "home.html";
+            } else {
+                alert("帳號或密碼錯誤！");
+            }
+        }
+    </script>
+
+</body>
+
+</html>

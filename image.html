@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圖片分頁</title>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+
+        .menu {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+        }
+
+        .menu a {
+            padding: 15px;
+            text-align: center;
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .menu a:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .upload-container {
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(6px);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .upload-container input[type="file"] {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+        }
+
+        .image-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            padding: 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .image-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(4px);
+            border-radius: 10px;
+            padding: 10px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            position: relative;
+        }
+
+        .image-card img {
+            width: 100%;
+            border-radius: 8px;
+            object-fit: cover;
+            max-height: 200px;
+        }
+
+        .image-card .desc {
+            font-size: 13px;
+            opacity: 0.9;
+        }
+
+        .image-card .delete-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: red;
+            border: none;
+            border-radius: 50%;
+            width: 25px;
+            height: 25px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="menu">
+        <a href="music.html">音樂</a>
+        <a href="video.html">影片</a>
+        <a href="image.html">圖片</a>
+        <a href="document.html">文件</a>
+    </div>
+
+    <div class="upload-container">
+        <input type="file" id="fileInput" accept="image/*" multiple>
+    </div>
+
+    <div class="image-grid" id="imageGrid"></div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const imageGrid = document.getElementById('imageGrid');
+        let imageData = []; // 存儲所有圖片資訊
+        let batchSize = 30; // 分批渲染
+        let db;
+
+        // IndexedDB初始化
+        const request = indexedDB.open("imageDB", 1);
+        request.onupgradeneeded = e => {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains("images")) db.createObjectStore("images", { keyPath: "id", autoIncrement: true });
+        };
+        request.onsuccess = e => {
+            db = e.target.result;
+            loadImages();
+        };
+
+        // 加入DB
+        function addToDB(file, desc, callback) {
+            const tx = db.transaction("images", "readwrite");
+            const store = tx.objectStore("images");
+            const item = { file: file, desc: desc };
+            const request = store.add(item);
+            request.onsuccess = e => { callback(e.target.result); };
+        }
+
+        // 刪除DB
+        function deleteFromDB(id) {
+            const tx = db.transaction("images", "readwrite");
+            const store = tx.objectStore("images");
+            store.delete(id);
+            imageData = imageData.filter(v => v.id !== id);
+        }
+
+        // 讀取DB
+        function loadImages() {
+            const tx = db.transaction("images", "readonly");
+            const store = tx.objectStore("images");
+            const getAll = store.getAll();
+            getAll.onsuccess = () => {
+                imageData = getAll.result;
+                renderBatch(0);
+            };
+        }
+
+        // 分批渲染
+        function renderBatch(start) {
+            const end = Math.min(start + batchSize, imageData.length);
+            for (let i = start; i < end; i++) {
+                addCard(imageData[i]);
+            }
+        }
+
+        // 新增卡片
+        function addCard(item) {
+            const card = document.createElement('div');
+            card.className = 'image-card';
+            card.dataset.id = item.id;
+            card.innerHTML = `
+        <button class="delete-btn">&times;</button>
+        <img>
+        <div class="desc">${item.desc || ''}</div>
+    `;
+            const img = card.querySelector('img');
+
+            // ✅ 使用 objectURL
+            const objectURL = URL.createObjectURL(item.file);
+            img.src = objectURL;
+
+            card.querySelector('.delete-btn').addEventListener('click', () => {
+                const id = parseInt(card.dataset.id);
+                deleteFromDB(id);
+                card.remove();
+                URL.revokeObjectURL(objectURL); // ✅ 釋放 URL
+            });
+
+            imageGrid.appendChild(card);
+        }
+
+        // 滾動分批渲染
+        imageGrid.addEventListener('scroll', () => {
+            const scrollBottom = imageGrid.scrollTop + imageGrid.clientHeight;
+            if (scrollBottom >= imageGrid.scrollHeight - 50) {
+                const rendered = imageGrid.childElementCount;
+                if (rendered < imageData.length) renderBatch(rendered);
+            }
+        });
+
+        // 上傳檔案
+        fileInput.addEventListener('change', e => {
+            const files = Array.from(e.target.files);
+            files.forEach(file => {
+                const desc = prompt("請輸入這張圖片的說明：", ""); // 輸入說明
+                addToDB(file, desc, id => {
+                    const obj = { id: id, file: file, desc: desc };
+                    imageData.push(obj);
+                    addCard(obj);
+                });
+            });
+            fileInput.value = '';
+        });
+    </script>
+</body>
+
+</html>

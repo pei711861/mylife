@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音樂上傳 + 分批渲染 + 保存狀態</title>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+
+        .menu {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+        }
+
+        .menu a {
+            padding: 15px;
+            text-align: center;
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .menu a:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .upload-container {
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(6px);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .upload-container input[type="file"] {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .controls button {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background: #764ba2;
+            color: white;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .controls button:hover {
+            background: #667eea;
+        }
+
+        .music-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            padding: 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .music-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(4px);
+            border-radius: 10px;
+            padding: 10px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            position: relative;
+        }
+
+        .music-card audio {
+            width: 100%;
+            outline: none;
+            border-radius: 5px;
+        }
+
+        .music-card .title {
+            font-weight: bold;
+            font-size: 14px;
+            word-break: break-all;
+        }
+
+        .music-card .delete-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: red;
+            border: none;
+            border-radius: 50%;
+            width: 25px;
+            height: 25px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .music-card.selected {
+            border: 2px solid #fff;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="menu">
+        <a href="music.html">音樂</a>
+        <a href="video.html">影片</a>
+        <a href="image.html">圖片</a>
+        <a href="document.html">文件</a>
+    </div>
+
+    <div class="upload-container">
+        <input type="file" id="fileInput" accept="audio/*" multiple>
+        <div class="controls">
+            <button id="singleLoop">單曲循環</button>
+            <button id="multiLoop">多曲循環</button>
+            <button id="shuffle">隨機播放</button>
+        </div>
+    </div>
+
+    <div class="music-grid" id="musicGrid"></div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const musicGrid = document.getElementById('musicGrid');
+        let selectedCards = [];
+        let multiLoop = false, shuffle = false;
+        let musicData = []; // 存儲所有音樂資訊
+        let batchSize = 50; // 分批渲染
+        let db;
+
+        // IndexedDB初始化
+        const request = indexedDB.open("musicDB", 1);
+        request.onupgradeneeded = e => {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains("songs")) db.createObjectStore("songs", { keyPath: "id", autoIncrement: true });
+        };
+        request.onsuccess = e => {
+            db = e.target.result;
+            loadMusic();
+        };
+
+        // 加入DB
+        function addToDB(file, callback) {
+            const tx = db.transaction("songs", "readwrite");
+            const store = tx.objectStore("songs");
+            const item = { name: file.name, file: file };
+            const request = store.add(item);
+            request.onsuccess = e => { callback(e.target.result); };
+        }
+
+        // 刪除DB
+        function deleteFromDB(id) {
+            const tx = db.transaction("songs", "readwrite");
+            const store = tx.objectStore("songs");
+            store.delete(id);
+            musicData = musicData.filter(m => m.id !== id);
+            saveState();
+        }
+
+        // 讀取DB
+        function loadMusic() {
+            const tx = db.transaction("songs", "readonly");
+            const store = tx.objectStore("songs");
+            const getAll = store.getAll();
+            getAll.onsuccess = () => {
+                musicData = getAll.result.map(m => ({ ...m, selected: false }));
+                restoreState();
+                renderBatch(0);
+            };
+        }
+
+        // 分批渲染
+        function renderBatch(start) {
+            const end = Math.min(start + batchSize, musicData.length);
+            for (let i = start; i < end; i++) {
+                addCard(musicData[i]);
+            }
+        }
+
+        // 新增卡片
+        function addCard(item) {
+            const card = document.createElement('div');
+            card.className = 'music-card';
+            if (item.selected) card.classList.add('selected');
+            card.dataset.id = item.id;
+            card.innerHTML = `
+        <button class="delete-btn">&times;</button>
+        <div class="title">${item.name}</div>
+        <audio controls></audio>
+    `;
+            const audio = card.querySelector('audio');
+            const reader = new FileReader();
+            reader.onload = e => { audio.src = e.target.result; };
+            reader.readAsDataURL(item.file);
+
+            card.addEventListener('click', ev => {
+                if (ev.target.classList.contains('delete-btn')) return;
+                card.classList.toggle('selected');
+                const id = parseInt(card.dataset.id);
+                const obj = musicData.find(m => m.id === id);
+                obj.selected = card.classList.contains('selected');
+                if (obj.selected) selectedCards.push(card);
+                else selectedCards = selectedCards.filter(c => c !== card);
+                saveState();
+            });
+
+            card.querySelector('.delete-btn').addEventListener('click', () => {
+                const id = parseInt(card.dataset.id);
+                deleteFromDB(id);
+                card.remove();
+            });
+
+            musicGrid.appendChild(card);
+        }
+
+        // 儲存狀態
+        function saveState() {
+            const state = musicData.map(m => ({ id: m.id, selected: m.selected }));
+            localStorage.setItem('musicState', JSON.stringify(state));
+        }
+
+        // 恢復狀態
+        function restoreState() {
+            const state = JSON.parse(localStorage.getItem('musicState') || '[]');
+            state.forEach(s => {
+                const obj = musicData.find(m => m.id === s.id);
+                if (obj) obj.selected = s.selected;
+            });
+        }
+
+        // 滾動分批渲染
+        musicGrid.addEventListener('scroll', () => {
+            const scrollBottom = musicGrid.scrollTop + musicGrid.clientHeight;
+            if (scrollBottom >= musicGrid.scrollHeight - 50) {
+                const rendered = musicGrid.childElementCount;
+                if (rendered < musicData.length) renderBatch(rendered);
+            }
+        });
+
+        // 上傳檔案
+        fileInput.addEventListener('change', e => {
+            const files = Array.from(e.target.files);
+            files.forEach(file => {
+                addToDB(file, id => {
+                    const obj = { id: id, name: file.name, file: file, selected: false };
+                    musicData.push(obj);
+                    addCard(obj);
+                    saveState();
+                });
+            });
+            fileInput.value = '';
+        });
+
+        // 播放控制
+        document.getElementById('singleLoop').addEventListener('click', () => {
+            selectedCards.forEach(c => c.querySelector('audio').loop = true);
+            multiLoop = false; shuffle = false;
+        });
+        document.getElementById('multiLoop').addEventListener('click', () => {
+            selectedCards.forEach(c => c.querySelector('audio').loop = false);
+            multiLoop = true; shuffle = false; playMultiLoop();
+        });
+        document.getElementById('shuffle').addEventListener('click', () => {
+            selectedCards.forEach(c => c.querySelector('audio').loop = false);
+            multiLoop = false; shuffle = true; playShuffle();
+        });
+
+        // 多曲循環
+        function playMultiLoop() {
+            if (selectedCards.length === 0) return;
+            let index = 0;
+            selectedCards.forEach(c => c.querySelector('audio').pause());
+            const playNext = () => {
+                if (!multiLoop) return;
+                const audio = selectedCards[index].querySelector('audio');
+                audio.currentTime = 0; audio.play();
+                audio.onended = () => {
+                    index = (index + 1) % selectedCards.length;
+                    playNext();
+                };
+            };
+            playNext();
+        }
+
+        // 隨機播放
+        function playShuffle() {
+            if (selectedCards.length === 0) return;
+            selectedCards.forEach(c => c.querySelector('audio').pause());
+            const shuffled = selectedCards.slice().sort(() => Math.random() - 0.5);
+            let index = 0;
+            const playNext = () => {
+                if (!shuffle) return;
+                const audio = shuffled[index].querySelector('audio');
+                audio.currentTime = 0; audio.play();
+                audio.onended = () => {
+                    index = (index + 1) % shuffled.length;
+                    playNext();
+                };
+            };
+            playNext();
+        }
+    </script>
+</body>
+
+</html>
